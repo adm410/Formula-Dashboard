@@ -179,14 +179,37 @@ window.toggleGapMode = function () {
 };
 
 // === NEXT RACE VISIBILITY ===
+let hasNextRace = true;
+
+/**
+ * Returns true when the next race API JSON includes race details.
+ */
+function hasNextRaceDetails(nextData) {
+    const races = nextData?.MRData?.RaceTable?.Races;
+    if (!Array.isArray(races) || races.length === 0) return false;
+    const race = races[0];
+    return Boolean(race && race.raceName && race.date && race.Circuit);
+}
+
+/**
+ * Checks the next race API JSON and hides the next section and menubar
+ * buttons when no race details are present.
+ */
+function syncNextRaceVisibility(nextData) {
+    hasNextRace = hasNextRaceDetails(nextData);
+    const selectedYear = parseInt(els.yearPicker()?.value, 10) || currentYear;
+    toggleNextRaceVisibility(selectedYear);
+    return hasNextRace;
+}
+
 function toggleNextRaceVisibility(year) {
     const nextSection = document.getElementById("next");
     const nextMenuSection = document.getElementById("raceBtn");
     const nextMenuMobileSection = document.getElementById("raceBtnMobile");
-    const isCurrent = year === currentYear;
-    if (nextSection) nextSection.style.display = isCurrent ? "block" : "none";
-    if (nextMenuSection) nextMenuSection.style.display = isCurrent ? "block" : "none";
-    if (nextMenuMobileSection) nextMenuMobileSection.style.display = isCurrent ? "block" : "none";
+    const showNext = year === currentYear && hasNextRace;
+    if (nextSection) nextSection.style.display = showNext ? "block" : "none";
+    if (nextMenuSection) nextMenuSection.style.display = showNext ? "block" : "none";
+    if (nextMenuMobileSection) nextMenuMobileSection.style.display = showNext ? "block" : "none";
     if (typeof updateActiveNav === "function") updateActiveNav();
 }
 
@@ -223,6 +246,8 @@ async function loadNextRace() {
             fetchJSON(API.season),
             fetchJSON(API.flag)
         ]);
+
+        if (!syncNextRaceVisibility(nextData)) return;
 
         const race = nextData.MRData.RaceTable.Races[0];
         const now = Date.now();
@@ -409,7 +434,8 @@ async function loadCalendar(year) {
     try {
         const [data, nextData] = await Promise.all([fetchJSON(API.schedule(year)), fetchJSON(API.next)]);
         const races = data.MRData.RaceTable.Races;
-        const currentRound = nextData.MRData.RaceTable.round;
+        const nextAvailable = syncNextRaceVisibility(nextData);
+        const currentRound = nextAvailable ? (nextData.MRData.RaceTable.round ?? nextData.MRData.RaceTable.Races[0]?.round) : null;
         const isCurrentYear = year === currentYear;
         const dateOpts = { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "numeric", hour12: true, year: "numeric" };
         const mobileDateOpts = { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "numeric", hour12: true };
@@ -426,7 +452,7 @@ async function loadCalendar(year) {
 
             row.innerHTML = `<td>${race.round}</td><td>${race.raceName}</td><td class="desktop-only">${race.Circuit.circuitName}</td><td><span class="desktop-only">${desktopVenue}</span><span class="mobile-only">${mobileVenue}</span></td><td><span class="desktop-only">${desktopDate}</span><span class="mobile-only">${mobileDate}</span></td>`;
 
-            if (isCurrentYear && race.round == currentRound) {
+            if (nextAvailable && isCurrentYear && currentRound && race.round == currentRound) {
                 row.classList.add("current-race");
             }
             frag.appendChild(row);
